@@ -1,0 +1,660 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AquaPure Admin Dashboard</title>
+
+<style>
+* { box-sizing: border-box; }
+
+body {
+  margin: 0;
+  font-family: Arial, sans-serif;
+  background: #f2f7fa;
+  color: #16384c;
+}
+
+header {
+  background: #063b5c;
+  color: white;
+  padding: 22px;
+}
+
+main {
+  max-width: 1100px;
+  margin: auto;
+  padding: 22px;
+}
+
+.card {
+  background: white;
+  padding: 20px;
+  border-radius: 14px;
+  margin-bottom: 18px;
+  box-shadow: 0 2px 10px #dce7ed;
+}
+
+.stats {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
+  gap: 12px;
+}
+
+.stat {
+  background: #e8f5fa;
+  padding: 18px;
+  border-radius: 12px;
+}
+
+.stat h2 { color: #08708a; }
+
+.muted { color: #718391; }
+
+input, textarea, select {
+  width: 100%;
+  padding: 12px;
+  margin: 7px 0;
+  border: 1px solid #ccdce5;
+  border-radius: 8px;
+}
+
+button {
+  padding: 10px 16px;
+  border: 0;
+  border-radius: 8px;
+  background: #08708a;
+  color: white;
+  cursor: pointer;
+  margin: 5px 3px 5px 0;
+}
+
+button:disabled { opacity: .5; }
+
+.reject { background: #b83232; }
+.approve { background: #18834b; }
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+  min-width: 650px;
+}
+
+td, th {
+  text-align: left;
+  padding: 12px;
+  border-bottom: 1px solid #e5edf2;
+}
+
+.table-wrap { overflow-x: auto; }
+
+.status {
+  padding: 5px 9px;
+  border-radius: 6px;
+  background: #fff1d6;
+  color: #895800;
+}
+
+.cancelled, .rejected {
+  background: #ffe5e5;
+  color: #a51d1d;
+}
+
+.approved, .completed {
+  background: #e0f5e8;
+  color: #176b39;
+}
+
+.inprogress {
+  background: #dceeff;
+  color: #145b91;
+}
+
+#dashboard { display: none; }
+</style>
+</head>
+
+<body>
+
+<header>
+  <h1>AquaPure Admin Dashboard</h1>
+  <p>Pure water. Better living.</p>
+  <div>Orders · Dealer management · Service desk</div>
+</header>
+
+<main>
+
+<div class="card">
+  <h2>Firebase Configuration</h2>
+  <textarea id="config" rows="7"
+    placeholder="Paste Firebase configuration JSON"></textarea>
+</div>
+
+<div class="card" id="loginCard">
+  <h2>Admin Login</h2>
+  <input id="email" type="email" placeholder="Admin email address">
+  <input id="password" type="password" placeholder="Admin password">
+  <button id="loginBtn" onclick="adminLogin()">Login</button>
+  <p id="loginStatus" class="muted">Please login to continue.</p>
+</div>
+
+<div id="dashboard">
+
+  <div class="card">
+    <h2>Admin Account</h2>
+    <p id="adminEmail"></p>
+    <button onclick="adminLogout()">Logout</button>
+  </div>
+
+  <div class="card">
+    <h2>Dashboard Overview</h2>
+    <div class="stats">
+      <div class="stat">
+        <p>Total Orders</p>
+        <h2 id="totalOrders">0</h2>
+      </div>
+      <div class="stat">
+        <p>Pending Orders</p>
+        <h2 id="pendingOrders">0</h2>
+      </div>
+      <div class="stat">
+        <p>Cancelled Orders</p>
+        <h2 id="cancelledOrders">0</h2>
+      </div>
+      <div class="stat">
+        <p>Total Order Value</p>
+        <h2 id="totalRevenue">₹0</h2>
+      </div>
+    </div>
+  </div>
+
+  <div class="card">
+    <h2>Customer Orders</h2>
+    <p id="orderMessage" class="muted">Loading orders...</p>
+    <div class="table-wrap" id="orders"></div>
+  </div>
+
+  <div class="card">
+    <h2>Dealer Registration</h2>
+    <p class="muted">Add a dealer application to AquaPure.</p>
+
+    <input id="dealerName" placeholder="Dealer full name">
+    <input id="dealerBusiness" placeholder="Business name">
+    <input id="dealerEmail" type="email" placeholder="Email address">
+    <input id="dealerPhone" type="tel" placeholder="Phone number">
+    <input id="dealerCity" placeholder="City">
+
+    <button id="addDealerBtn" onclick="addDealer()">
+      Register Dealer
+    </button>
+
+    <p id="dealerMessage" class="muted"></p>
+  </div>
+
+  <div class="card">
+    <h2>Dealer Management</h2>
+    <p id="dealerListMessage" class="muted">Loading dealers...</p>
+    <div class="table-wrap" id="dealerTable"></div>
+  </div>
+
+  <div class="card">
+    <h2>Service Desk</h2>
+    <p class="muted">View customer service requests and update their status.</p>
+    <p id="serviceMessage" class="muted">Loading service requests...</p>
+    <div class="table-wrap" id="serviceTable"></div>
+  </div>
+
+</div>
+</main>
+
+<script type="module">
+
+import {
+  initializeApp,
+  getApps,
+  getApp
+} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-app.js";
+
+import {
+  getAuth,
+  signInWithEmailAndPassword,
+  signOut
+} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-auth.js";
+
+import {
+  getFirestore,
+  collection,
+  onSnapshot,
+  query,
+  orderBy,
+  addDoc,
+  serverTimestamp,
+  doc,
+  updateDoc
+} from "https://www.gstatic.com/firebasejs/12.0.0/firebase-firestore.js";
+
+let app;
+let auth;
+let db;
+
+let unsubscribeOrders = null;
+let unsubscribeDealers = null;
+let unsubscribeServices = null;
+
+const ADMIN_UID = "2EZjg4kSAaQcxlAlmBWZ6za629l1";
+
+function safe(value) {
+  return String(value ?? "").replace(/[&<>"']/g, char => ({
+    "&": "&amp;",
+    "<": "&lt;",
+    ">": "&gt;",
+    '"': "&quot;",
+    "'": "&#39;"
+  })[char]);
+}
+
+function formatDate(timestamp) {
+  if (!timestamp || !timestamp.toDate) return "—";
+  return timestamp.toDate().toLocaleString("en-IN");
+}
+
+window.adminLogin = async function() {
+
+  const email = document.getElementById("email").value.trim();
+  const password = document.getElementById("password").value;
+  const status = document.getElementById("loginStatus");
+
+  try {
+    if (!email || !password) {
+      status.textContent = "Enter email and password.";
+      return;
+    }
+
+    const config = JSON.parse(
+      document.getElementById("config").value
+    );
+
+    app = getApps().some(a => a.name === "AquaPureAdmin")
+      ? getApp("AquaPureAdmin")
+      : initializeApp(config, "AquaPureAdmin");
+
+    auth = getAuth(app);
+    db = getFirestore(app);
+
+    document.getElementById("loginBtn").disabled = true;
+    status.textContent = "Signing in...";
+
+    const result = await signInWithEmailAndPassword(
+      auth, email, password
+    );
+
+    if (result.user.uid !== ADMIN_UID) {
+      await signOut(auth);
+      status.textContent = "Access denied. Not an authorized admin.";
+      return;
+    }
+
+    document.getElementById("loginCard").style.display = "none";
+    document.getElementById("dashboard").style.display = "block";
+    document.getElementById("adminEmail").textContent =
+      "Logged in as: " + result.user.email;
+
+    loadOrders();
+    loadDealers();
+    loadServices();
+
+  } catch (error) {
+    status.textContent = "Login error: " + error.message;
+  } finally {
+    document.getElementById("loginBtn").disabled = false;
+  }
+};
+
+function loadOrders() {
+
+  document.getElementById("orderMessage").textContent =
+    "Loading orders...";
+
+  const ordersQuery = query(
+    collection(db, "orders"),
+    orderBy("createdAt", "desc")
+  );
+
+  unsubscribeOrders = onSnapshot(ordersQuery, snapshot => {
+
+    let total = 0;
+    let pending = 0;
+    let cancelled = 0;
+    let revenue = 0;
+
+    let html = `
+      <table>
+        <tr>
+          <th>Order ID</th>
+          <th>Customer</th>
+          <th>Role</th>
+          <th>Total</th>
+          <th>Status</th>
+        </tr>
+    `;
+
+    snapshot.forEach(document => {
+      const order = document.data();
+
+      total++;
+      if (order.status === "Pending") pending++;
+      if (order.status === "Cancelled") cancelled++;
+
+      revenue += Number(order.total || 0);
+
+      const statusClass = order.status === "Cancelled"
+        ? "status cancelled"
+        : "status";
+
+      html += `
+        <tr>
+          <td>${safe(order.id || document.id)}</td>
+          <td>${safe(order.customerName || "Customer")}</td>
+          <td>${safe(order.role || "Customer")}</td>
+          <td>₹${Number(order.total || 0).toLocaleString("en-IN")}</td>
+          <td><span class="${statusClass}">
+            ${safe(order.status || "Pending")}
+          </span></td>
+        </tr>
+      `;
+    });
+
+    html += "</table>";
+
+    document.getElementById("orders").innerHTML = html;
+    document.getElementById("totalOrders").textContent = total;
+    document.getElementById("pendingOrders").textContent = pending;
+    document.getElementById("cancelledOrders").textContent = cancelled;
+    document.getElementById("totalRevenue").textContent =
+      "₹" + revenue.toLocaleString("en-IN");
+
+    document.getElementById("orderMessage").textContent =
+      total + " order(s) loaded.";
+
+  }, error => {
+    document.getElementById("orderMessage").textContent =
+      "Firestore error: " + error.message;
+  });
+}
+
+window.addDealer = async function() {
+
+  const name = document.getElementById("dealerName").value.trim();
+  const business = document.getElementById("dealerBusiness").value.trim();
+  const email = document.getElementById("dealerEmail").value.trim();
+  const phone = document.getElementById("dealerPhone").value.trim();
+  const city = document.getElementById("dealerCity").value.trim();
+  const message = document.getElementById("dealerMessage");
+  const button = document.getElementById("addDealerBtn");
+
+  if (!name || !business || !email || !phone || !city) {
+    message.textContent = "Please fill in all dealer details.";
+    return;
+  }
+
+  try {
+    button.disabled = true;
+    message.textContent = "Registering dealer...";
+
+    await addDoc(collection(db, "dealers"), {
+      name,
+      business,
+      email,
+      phone,
+      city,
+      status: "Pending",
+      createdAt: serverTimestamp()
+    });
+
+    document.getElementById("dealerName").value = "";
+    document.getElementById("dealerBusiness").value = "";
+    document.getElementById("dealerEmail").value = "";
+    document.getElementById("dealerPhone").value = "";
+    document.getElementById("dealerCity").value = "";
+
+    message.textContent = "Dealer registered successfully!";
+
+  } catch (error) {
+    message.textContent = "Dealer error: " + error.message;
+  } finally {
+    button.disabled = false;
+  }
+};
+
+function loadDealers() {
+
+  document.getElementById("dealerListMessage").textContent =
+    "Loading dealers...";
+
+  const dealersQuery = query(
+    collection(db, "dealers"),
+    orderBy("createdAt", "desc")
+  );
+
+  unsubscribeDealers = onSnapshot(dealersQuery, snapshot => {
+
+    if (snapshot.empty) {
+      document.getElementById("dealerTable").innerHTML = "";
+      document.getElementById("dealerListMessage").textContent =
+        "No dealers registered yet.";
+      return;
+    }
+
+    let html = `
+      <table>
+        <tr>
+          <th>Name</th>
+          <th>Business</th>
+          <th>Email</th>
+          <th>Phone</th>
+          <th>City</th>
+          <th>Status</th>
+          <th>Action</th>
+        </tr>
+    `;
+
+    snapshot.forEach(document => {
+
+      const dealer = document.data();
+      const status = dealer.status || "Pending";
+
+      const statusClass = status === "Approved"
+        ? "status approved"
+        : status === "Rejected"
+        ? "status rejected"
+        : "status";
+
+      let actions = "";
+
+      if (status === "Pending") {
+        actions = `
+          <button class="approve"
+            onclick="updateDealer('${document.id}', 'Approved')">
+            Approve
+          </button>
+          <button class="reject"
+            onclick="updateDealer('${document.id}', 'Rejected')">
+            Reject
+          </button>
+        `;
+      } else {
+        actions = "No action";
+      }
+
+      html += `
+        <tr>
+          <td>${safe(dealer.name)}</td>
+          <td>${safe(dealer.business)}</td>
+          <td>${safe(dealer.email)}</td>
+          <td>${safe(dealer.phone)}</td>
+          <td>${safe(dealer.city)}</td>
+          <td><span class="${statusClass}">
+            ${safe(status)}
+          </span></td>
+          <td>${actions}</td>
+        </tr>
+      `;
+    });
+
+    html += "</table>";
+
+    document.getElementById("dealerTable").innerHTML = html;
+    document.getElementById("dealerListMessage").textContent =
+      snapshot.size + " dealer(s) found.";
+
+  }, error => {
+    document.getElementById("dealerListMessage").textContent =
+      "Dealer error: " + error.message;
+  });
+}
+
+window.updateDealer = async function(id, status) {
+
+  try {
+    await updateDoc(doc(db, "dealers", id), {
+      status: status
+    });
+
+  } catch (error) {
+    alert("Unable to update dealer: " + error.message);
+  }
+};
+
+// SERVICE DESK
+
+function loadServices() {
+
+  const message = document.getElementById("serviceMessage");
+
+  message.textContent = "Loading service requests...";
+
+  unsubscribeServices = onSnapshot(
+    collection(db, "serviceRequests"),
+    snapshot => {
+
+      if (snapshot.empty) {
+        document.getElementById("serviceTable").innerHTML = "";
+        message.textContent = "No service requests found.";
+        return;
+      }
+
+      const requests = [];
+
+      snapshot.forEach(document => {
+        requests.push({
+          id: document.id,
+          ...document.data()
+        });
+      });
+
+      requests.sort((a, b) => {
+        const timeA = a.createdAt?.toMillis?.() || 0;
+        const timeB = b.createdAt?.toMillis?.() || 0;
+        return timeB - timeA;
+      });
+
+      let html = `
+        <table>
+          <tr>
+            <th>Customer</th>
+            <th>Phone</th>
+            <th>Address</th>
+            <th>Issue</th>
+            <th>Date</th>
+            <th>Status</th>
+            <th>Update Status</th>
+          </tr>
+      `;
+
+      requests.forEach(request => {
+
+        const status = request.status || "Pending";
+
+        const statusClass =
+          status === "Completed" ? "status completed" :
+          status === "In Progress" ? "status inprogress" :
+          "status";
+
+        html += `
+          <tr>
+            <td>${safe(request.customerName)}</td>
+            <td>${safe(request.phone)}</td>
+            <td>${safe(request.address)}</td>
+            <td>${safe(request.issue)}</td>
+            <td>${safe(formatDate(request.createdAt))}</td>
+            <td>
+              <span class="${statusClass}">
+                ${safe(status)}
+              </span>
+            </td>
+            <td>
+              <select
+                onchange="updateServiceStatus('${safe(request.id)}', this.value)">
+                <option value="Pending" ${status === "Pending" ? "selected" : ""}>Pending</option>
+                <option value="In Progress" ${status === "In Progress" ? "selected" : ""}>In Progress</option>
+                <option value="Completed" ${status === "Completed" ? "selected" : ""}>Completed</option>
+              </select>
+            </td>
+          </tr>
+        `;
+      });
+
+      html += "</table>";
+
+      document.getElementById("serviceTable").innerHTML = html;
+      message.textContent =
+        requests.length + " service request(s) found.";
+
+    },
+    error => {
+      message.textContent =
+        "Service error: " + error.message;
+    }
+  );
+}
+
+window.updateServiceStatus = async function(id, status) {
+
+  try {
+
+    await updateDoc(doc(db, "serviceRequests", id), {
+      status: status,
+      updatedAt: serverTimestamp()
+    });
+
+  } catch (error) {
+
+    alert("Unable to update service status: " + error.message);
+    console.error(error);
+
+  }
+};
+
+window.adminLogout = async function() {
+
+  if (unsubscribeOrders) unsubscribeOrders();
+  if (unsubscribeDealers) unsubscribeDealers();
+  if (unsubscribeServices) unsubscribeServices();
+
+  unsubscribeOrders = null;
+  unsubscribeDealers = null;
+  unsubscribeServices = null;
+
+  await signOut(auth);
+
+  document.getElementById("dashboard").style.display = "none";
+  document.getElementById("loginCard").style.display = "block";
+  document.getElementById("password").value = "";
+  document.getElementById("loginStatus").textContent = "Logged out.";
+};
+
+</script>
+
+</body>
+</html>
